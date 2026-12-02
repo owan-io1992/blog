@@ -6,7 +6,7 @@ title: "infra architecture"
 隨手紀錄我個人的 infra architecture  
 
 ## v1
-![alt text](images/atchitecture.jpg)
+![infra architecture v1](images/architecture-v1.png)
 
 ### 架構組成說明
 
@@ -38,110 +38,19 @@ title: "infra architecture"
 
 ---
 
-#### 2. Other（叢集外 / 外部整合服務）
+#### 2. 叢集外 / 外部整合服務
 
-* **Headscale**: 自託管 Tailscale 控制伺服器 (VPN / 私有網路互連)
-* **Slack**: 團隊通訊與告警通知接收
-* **Squadcast**: 事件響應與 On-Call 輪值管理平台 (Incident Management) 
+* **Access（存取）**:
+  * **Headscale**: 自託管 Tailscale 控制伺服器 (VPN / 私有網路互連)
+* **Alerting（告警）**:
+  * **Squadcast**: 事件響應與 On-Call 輪值管理平台 (Incident Management)
+  * **Slack**: 團隊通訊與告警通知接收
 
 ## v2
 
-```mermaid
-flowchart TB
-    subgraph Users_Admins["外部使用者 & 維運人員"]
-        Admin["維運工程師 (kubectl / Admin)"]
-        User["終端使用者 (Web / Apps)"]
-        GoogleAuth["Google OAuth 2.0"]
-    end
+![infra architecture v2](images/architecture-v2.png)
 
-    subgraph Security_Edge["Cloudflare Edge (Zero Trust & CDN)"]
-        CF_WARP["Cloudflare One (WARP / ZTNA)\nPrivate Routing"]
-        CF_Tunnel["Cloudflare Tunnel (cloudflared)\nZero Inbound Ports"]
-    end
-
-    subgraph RKE2_Cluster["RKE2 HA Kubernetes Cluster (3 Server Nodes)"]
-        subgraph ControlPlane["控制平面 (Control Plane)"]
-            PrivateLB["Private Internal Load Balancer"]
-            APIServer["Kube-API-Server (6443)"]
-            ETCD[("etcd Quorum (SSD/NVMe)")]
-            PrivateLB --> APIServer
-            APIServer --> ETCD
-        end
-
-        subgraph Ingress_Mesh["網路、入口與服務網格"]
-            Cilium["Cilium CNI & Gateway API\n(eBPF + Envoy)"]
-            Linkerd["Linkerd Service Mesh\n(mTLS + L7 Traffic Policy)"]
-            CertManager["cert-manager\n(Let's Encrypt / Wildcard TLS)"]
-            Cilium --> Linkerd
-        end
-
-        subgraph Core_Services["核心基礎設施 & IAM"]
-            Keycloak["Keycloak IAM / SSO"]
-            Harbor["Harbor Container Registry"]
-            Outline["Outline Knowledge Base"]
-            KEDA["KEDA Autoscaling"]
-            CNPG[("CloudNativePG (HA PostgreSQL)")]
-            
-            Keycloak -.-> CNPG
-            Harbor -.-> CNPG
-            Outline -.-> CNPG
-        end
-
-        subgraph CICD_GitOps["CI/CD 與 GitOps"]
-            GitLab["GitLab & GitLab CI"]
-            ArgoCD["ArgoCD GitOps Engine"]
-            SOPS["helm-secrets (SOPS)"]
-            Jenkins["(Optional) Jenkins"]
-
-            GitLab -.-> CNPG
-            ArgoCD --> SOPS
-            ArgoCD -->|Sync Manifests| Cilium
-        end
-
-        subgraph Observability_Stack["可觀測性堆疊 (LGTM + OTel)"]
-            Grafana["Grafana 儀表板"]
-            Mimir[("Mimir (Metrics)")]
-            Loki[("Loki (Logs)")]
-            Tempo[("Tempo (Traces)")]
-            OTel["OpenTelemetry / ADOT / Fluent-bit"]
-            VMAgent["VictoriaMetrics (vmagent)"]
-
-            OTel --> Mimir & Loki & Tempo
-            VMAgent --> Mimir
-            Grafana --> Mimir & Loki & Tempo
-        end
-
-        subgraph Storage_Layer["分散式儲存 (Rook-Ceph)"]
-            Ceph_RBD[("Ceph RBD (Block / PVC)")]
-            Ceph_CephFS[("CephFS (Shared RWX)")]
-            Ceph_RGW[("Ceph RGW (S3 Object Storage)")]
-        end
-
-        subgraph Backup_DR["備份與災難復原"]
-            Velero["Velero Backup\n(K8s Resources + PVC)"]
-            ETCD_Backup["RKE2 etcd Auto Snapshot"]
-        end
-    end
-
-    subgraph External_Backup["異地災難備份"]
-        ExtS3[("外部異地 S3 / Cloud Storage")]
-    end
-
-    %% 連線關係
-    Admin -->|WARP VPN + Keycloak SSO| CF_WARP
-    CF_WARP -->|Private Tunnel| PrivateLB
-
-    User -->|HTTPS 443| CF_Tunnel
-    CF_Tunnel --> Cilium
-
-    Keycloak <-->|OIDC Auth| GoogleAuth
-    CF_WARP <-->|Auth Provider| Keycloak
-
-    %% 儲存關係
-    CNPG --> Ceph_RBD
-    Mimir & Loki & Tempo & Harbor --> Ceph_RGW
-    Velero & ETCD_Backup --> ExtS3
-```
+> 圖檔來源：`images/atchitecture.drawio`（page `architecture-v1`、`architecture-v2`）。
 
 #### 1. k8s Cluster（Kubernetes 叢集 - RKE2 HA）
 
